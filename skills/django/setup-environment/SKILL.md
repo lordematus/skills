@@ -1,6 +1,6 @@
 ---
 name: django-setup-environment
-description: Set up a new Django development project with uv and the latest stable, supported Python version.
+description: Set up a new Django development project with uv and its newest stable managed Python 3.
 ---
 
 # Set Up a Django Development Environment
@@ -10,10 +10,7 @@ Use this skill when creating a new Django project environment with `uv`.
 ## Requirements
 
 - Homebrew must be installed and available as `brew`.
-- Python does not designate releases as “LTS.” Choose the newest stable CPython minor version that is still supported and compatible with the current stable Django release. Do not select a prerelease or development version.
-- Check the current support information rather than relying on a version number in this skill:
-  - [Python version status](https://devguide.python.org/versions/)
-  - [Django Python compatibility](https://docs.djangoproject.com/en/stable/faq/install/)
+- Python does not designate releases as “LTS.” Do not research or hard-code a minor version; request Python 3 from `uv` and let it install and select its newest stable managed release.
 
 ## Workflow
 
@@ -30,12 +27,16 @@ Use this skill when creating a new Django project environment with `uv`.
    uv --version
    ```
 
-3. Check the Python and Django support pages linked above. Pick the latest stable, actively supported CPython minor version that the current stable Django supports. If the newest Python release is not supported by Django yet, pick the newest compatible version instead.
-4. Install that Python version with `uv`, then initialize the project from its parent directory. Replace `<python-version>` with the selected major.minor (for example, `3.15` only if it is still the newest supported compatible version):
+3. Ask `uv` to install its newest stable managed Python 3 release:
 
    ```sh
-   uv python install <python-version>
-   uv init --python <python-version> <project-name>
+   uv python install 3
+   ```
+
+4. Initialize the project from its parent directory. The `3` request and `--managed-python` tell `uv` to use its managed Python and select the newest matching stable release:
+
+   ```sh
+   uv init --python 3 --managed-python <project-name>
    cd <project-name>
    ```
 
@@ -53,7 +54,7 @@ Use this skill when creating a new Django project environment with `uv`.
    uv run python manage.py check
    ```
 
-   Confirm the Python version matches the selected version and that Django reports no system-check issues. Use `uv run` for project commands so they run in the project's managed environment.
+   Confirm that the reported interpreter is Python 3 and that Django reports no system-check issues. Use `uv run` for project commands so they run in the project's managed environment. If Django dependency resolution rejects the newest Python, report the incompatibility and ask before choosing an older Python version.
 
 ## Expected result
 
