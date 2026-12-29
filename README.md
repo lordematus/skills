@@ -4,12 +4,12 @@ A collection of reusable skills for the everyday tasks I handle in my personal w
 
 Skills will be added here over time as they become useful.
 
-## Automatic pull requests
+## Setup for automatic pull requests
 
-The `create-pull-request` skill uses GitHub CLI (`gh`) to push topic branches and create pull requests with a useful title and description. Install it with Homebrew:
+The `create-pull-request` skill uses GitHub CLI (`gh`) to push topic branches and create pull requests with a useful title and description. On macOS, install Homebrew if it is not already available, then run:
 
 ```sh
-brew install gh
+make setup-gh
 ```
 
-Then authenticate once with `gh auth login`. Automatic pull request creation requires `gh` to be installed and authenticated.
+The `setup-gh` target installs `gh` with Homebrew if needed and starts `gh auth login` if you are not authenticated yet. Complete the interactive login when prompted. Automatic pull request creation requires `gh` to be installed and authenticated.
