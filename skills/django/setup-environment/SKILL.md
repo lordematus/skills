@@ -40,22 +40,32 @@ Use this skill when creating a new Django project environment with `uv`.
    cd <project-name>
    ```
 
-5. Add Django and generate the Django project in its own standard nested directory. Use the same project name passed to `uv init`; do not pass `.` as the destination, since that would place Django's files alongside the uv project and infrastructure files:
+5. Ensure the uv project's `.gitignore` excludes the local virtual environment and Django's default SQLite database. Preserve existing ignore rules and append only missing entries:
+
+   ```sh
+   touch .gitignore
+   for pattern in '.venv/' 'db.sqlite3'; do
+     grep -qxF "$pattern" .gitignore || printf '%s\n' "$pattern" >> .gitignore
+   done
+   ```
+
+6. Add Django and generate the Django project in its own standard nested directory. Use the same project name passed to `uv init`; do not pass `.` as the destination, since that would place Django's files alongside the uv project and infrastructure files:
 
    ```sh
    uv add django
    uv run django-admin startproject <project-name>
    ```
 
-6. Verify the environment and generated project:
+7. Verify the environment, generated project, and ignore rules:
 
    ```sh
    uv run python --version
    uv run python <project-name>/manage.py check
+   git check-ignore -v .venv/ <project-name>/db.sqlite3
    ```
 
-   Confirm that the reported interpreter is Python 3 and that Django reports no system-check issues. Use `uv run` for project commands so they run in the project's managed environment. If Django dependency resolution rejects the newest Python, report the incompatibility and ask before choosing an older Python version.
+   Confirm that the reported interpreter is Python 3, Django reports no system-check issues, and Git shows ignore rules for both paths. The SQLite database is created when migrations run, so keep its ignore rule even before the file exists. Use `uv run` for project commands so they run in the project's managed environment. If Django dependency resolution rejects the newest Python, report the incompatibility and ask before choosing an older Python version.
 
 ## Expected result
 
-The uv project root should contain `pyproject.toml`, `.python-version`, `uv.lock`, and `.venv/`. Django's default layout should be nested under the project-name directory, with `manage.py` and the matching inner project package. Keep the lockfile under version control; do not commit `.venv/`.
+The uv project root should contain `pyproject.toml`, `.python-version`, `uv.lock`, and `.gitignore` rules for `.venv/` and `db.sqlite3`. Django's default layout should be nested under the project-name directory, with `manage.py` and the matching inner project package. Keep the lockfile under version control; never commit `.venv/` or the local SQLite database.
