@@ -9,8 +9,16 @@ Use this skill before task-specific work whenever the current project consumes a
 
 ## Workflow
 
-1. Find the shared-skill submodule in `.gitmodules` or the project instructions. Use the configured path; `.opencode/skills` is a common default. If the project has no shared-skill submodule, do not add one implicitly.
-2. Check the superproject status for that submodule path. If its gitlink already has local changes, preserve them and ask before changing the submodule revision.
+1. Find the shared-skill submodule in `.gitmodules` or the project instructions. Use the configured path and source when available. If none is configured, use `https://github.com/lordematus/skills.git`, its `main` branch, and `.opencode/skills` as defaults.
+   - If the submodule is absent, check for pre-existing changes to `.gitmodules` and inspect the target path. Do not replace or move an existing directory or files; preserve them and ask the user before proceeding if `.gitmodules` has local changes or the path is occupied.
+   - If the target path is absent, add the submodule:
+
+     ```sh
+     git submodule add --branch main https://github.com/lordematus/skills.git .opencode/skills
+     ```
+
+     Substitute the configured source, branch, and path when the project specifies different values. Tell the user that the submodule was added, and include the `.gitmodules` change and gitlink in the task's pull request.
+2. Check the superproject status for that submodule path before refreshing it. If its gitlink already has local changes, preserve them and ask before changing the revision. The gitlink created by this workflow when adding a missing submodule is intentional; keep it for the task's pull request.
 3. Check whether the submodule is initialized. If it is uninitialized, initialize it at the revision pinned by the superproject:
 
    ```sh
@@ -43,7 +51,7 @@ Use this skill before task-specific work whenever the current project consumes a
 
    If it is already current, leave it unchanged. If it is ahead of or has diverged from the target branch, do not rewrite or discard commits; preserve the state and ask before proceeding.
 7. After refreshing, read the relevant skill from the submodule and follow it before working on the task. The shared-skill repository is the source of truth: do not copy skill files into the consuming project. If a skill needs changing, update it in its source repository through that repository's workflow.
-8. If the update changes the submodule gitlink, keep that pointer change on the task branch and include it in the task's pull request. Do not commit directly to the consuming project's default branch.
+8. If refreshing or adding the submodule changes its gitlink, keep that pointer change on the task branch and include it (and any `.gitmodules` change) in the task's pull request. Do not commit directly to the consuming project's default branch.
 
 ## If the remote is unavailable
 
