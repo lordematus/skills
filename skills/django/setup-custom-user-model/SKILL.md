@@ -22,7 +22,7 @@ Use this skill to configure a Django project to use a custom user model in its `
    - If it exists, reuse it. Do not create a duplicate app.
    - If `core.models` already defines a `User` model, or `AUTH_USER_MODEL` points to a different custom model, stop and ask before replacing or changing it.
 2. Ensure `"core"` is in `INSTALLED_APPS` in the active settings module.
-3. In `core/models.py`, define the custom user using `AbstractUser` and override its primary key with a UUID. Keep Django's built-in user fields and behavior; do not replace `AbstractUser` with `AbstractBaseUser` for this setup:
+3. If the local development server is running, stop it with Ctrl+C before editing the app code. In `core/models.py`, define the custom user using `AbstractUser` and override its primary key with a UUID. Keep Django's built-in user fields and behavior; do not replace `AbstractUser` with `AbstractBaseUser` for this setup:
 
    ```python
    import uuid
@@ -50,20 +50,53 @@ Use this skill to configure a Django project to use a custom user model in its `
    - Use `settings.AUTH_USER_MODEL` for model relationship declarations such as `ForeignKey` and `ManyToManyField`.
    - Use `django.contrib.auth.get_user_model()` when retrieving the model at runtime.
    - Avoid importing Django's built-in `User` directly.
-6. Ensure the custom model is available in Django admin. If it is not already registered, register it with `UserAdmin` in `core/admin.py`:
+6. Add the user creation and change forms in `core/forms.py`, adapted to the `User` model:
+
+   ```python
+   from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
+
+   from .models import User
+
+
+   class CustomUserCreationForm(AdminUserCreationForm):
+       class Meta:
+           model = User
+           fields = ("username", "email")
+
+
+   class CustomUserChangeForm(UserChangeForm):
+       class Meta:
+           model = User
+           fields = ("username", "email")
+   ```
+
+7. Update `core/admin.py` so Django admin uses the custom forms and model. If the model is not already registered, register it with a `UserAdmin` subclass:
 
    ```python
    from django.contrib import admin
    from django.contrib.auth.admin import UserAdmin
 
+   from .forms import CustomUserCreationForm, CustomUserChangeForm
    from .models import User
 
 
-   admin.site.register(User, UserAdmin)
+   class CustomUserAdmin(UserAdmin):
+       add_form = CustomUserCreationForm
+       form = CustomUserChangeForm
+       model = User
+       list_display = [
+           "email",
+           "username",
+           "is_staff",
+           "is_active",
+       ]
+
+
+   admin.site.register(User, CustomUserAdmin)
    ```
 
-   Check for an existing registration before adding one to avoid registering the model twice.
-7. Create and apply the core app migration, then verify the project:
+   Inspect `core/admin.py` first and avoid duplicate registrations or overwriting existing custom admin behavior without the user's approval.
+8. Create and apply the core app migration, then verify the project:
 
    ```sh
    uv run python manage.py makemigrations core
@@ -75,4 +108,4 @@ Use this skill to configure a Django project to use a custom user model in its `
 
 ## Expected result
 
-The project uses `core.User` as its configured user model. It retains `AbstractUser`'s standard authentication fields and behavior while using UUID values for primary keys.
+The project uses `core.User` as its configured user model. It retains `AbstractUser`'s standard authentication fields and behavior while using UUID values for primary keys. Django admin uses custom creation and change forms for this model.
