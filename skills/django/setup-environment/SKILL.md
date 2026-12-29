@@ -14,7 +14,7 @@ Use this skill when creating a new Django project environment with `uv`.
 
 ## Workflow
 
-1. Ask for or determine the project name and parent directory. Inspect the destination first; do not overwrite or initialize an existing project without the user's approval.
+1. Ask for or determine the project name and parent directory. Choose a valid Python identifier for the name (letters, digits, and underscores; it must not start with a digit) so it can also be used as the Django project package name. Inspect the destination first; do not overwrite or initialize an existing project without the user's approval.
 2. Update Homebrew metadata, then install or upgrade `uv`:
 
    ```sh
@@ -40,22 +40,22 @@ Use this skill when creating a new Django project environment with `uv`.
    cd <project-name>
    ```
 
-5. Add Django and generate the initial project configuration:
+5. Add Django and generate the Django project in its own standard nested directory. Use the same project name passed to `uv init`; do not pass `.` as the destination, since that would place Django's files alongside the uv project and infrastructure files:
 
    ```sh
    uv add django
-   uv run django-admin startproject config .
+   uv run django-admin startproject <project-name>
    ```
 
 6. Verify the environment and generated project:
 
    ```sh
    uv run python --version
-   uv run python manage.py check
+   uv run python <project-name>/manage.py check
    ```
 
    Confirm that the reported interpreter is Python 3 and that Django reports no system-check issues. Use `uv run` for project commands so they run in the project's managed environment. If Django dependency resolution rejects the newest Python, report the incompatibility and ask before choosing an older Python version.
 
 ## Expected result
 
-The project should contain a `pyproject.toml`, `.python-version`, `uv.lock`, a `.venv/`, and Django's `manage.py` and `config/` project package. Keep the lockfile under version control; do not commit `.venv/`.
+The uv project root should contain `pyproject.toml`, `.python-version`, `uv.lock`, and `.venv/`. Django's default layout should be nested under the project-name directory, with `manage.py` and the matching inner project package. Keep the lockfile under version control; do not commit `.venv/`.
