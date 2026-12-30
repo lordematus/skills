@@ -25,7 +25,7 @@ Before writing Docker or Compose files, locate the `pyproject.toml`, `uv.lock`, 
 - Set the **manage.py path** relative to the Django working directory (usually just `manage.py`).
 - Set the **watch source path** to the source directory or directories containing the Django settings and app code, relative to the build context. Watch those paths, not a presumed `services/` directory.
 
-Use the discovered paths consistently in `COPY`, `WORKDIR`, Compose command, and watch rules. The example below uses `django/` as a sample nested Django directory; replace it with the path found in the target project. If Django code is at the build-context root, use `.` for the working directory and choose narrower watch paths for source code.
+Put the discovered relative paths in `.env.example` as `DJANGO_WORKDIR`, `DJANGO_MANAGE_PY`, and `DJANGO_SOURCE_PATH`; use `.` for `DJANGO_WORKDIR` when `manage.py` is at the build-context root. Use the same values in the Docker build, Compose working directory, command, and watch rules. If Django source is split across directories, add one watch rule per source directory.
 
 ## Workflow
 
@@ -60,12 +60,15 @@ Use the discovered paths consistently in `COPY`, `WORKDIR`, Compose command, and
 
    ```dotenv
    DJANGO_SECRET_KEY=local-development-only-change-this
-   POSTGRES_DB=services
-   POSTGRES_USER=services
+   DJANGO_WORKDIR=.
+   DJANGO_MANAGE_PY=manage.py
+   DJANGO_SOURCE_PATH=.
+   POSTGRES_DB=django_db
+   POSTGRES_USER=django_user
    POSTGRES_PASSWORD=local-development-only-change-this
    ```
 
-   Ensure `.env` and `.env.*` are ignored by Git while preserving an exception for `.env.example`. These values are for local development only, not production.
+   Replace the path defaults with the paths discovered in the target project. Prefer a narrow Django source directory for `DJANGO_SOURCE_PATH`; if it must be `.`, add ignore entries for the dependency/build files to the sync rule so they are handled by their rebuild rules instead. Ensure `.env` and `.env.*` are ignored by Git while preserving an exception for `.env.example`. These values are for local development only, not production.
 5. Add a root `.dockerignore` so local state and secrets are excluded from the build context:
 
    ```dockerignore
@@ -101,12 +104,14 @@ Use the discovered paths consistently in `COPY`, `WORKDIR`, Compose command, and
 
    ENV PATH="/app/.venv/bin:$PATH"
 
-   # Replace django/ with the discovered Django working directory.
-   WORKDIR /app/django
+   # Set DJANGO_WORKDIR as a Compose build arg to the directory containing
+   # manage.py, relative to the build context (use "." for the context root).
+   ARG DJANGO_WORKDIR=.
+   WORKDIR /app/${DJANGO_WORKDIR}
    CMD ["uv", "run", "python", "manage.py", "runserver", "0.0.0.0:8000"]
    ```
 
-   Replace `django/` and `manage.py` with the discovered working directory and entry-point path. If `manage.py` is at the build-context root, use `WORKDIR /app` and the path `manage.py`. The dependency layer is copied before source to preserve build caching. If the project has no `.python-version`, choose a Python tag compatible with `requires-python`, omit `.python-version` from this `COPY`, and omit its Compose Watch rule. If the application is installed as a non-editable package, ensure the watch rules update the source location Python imports.
+   `DJANGO_WORKDIR` is supplied as a Compose build arg below. The default `.` works when `manage.py` is in the build-context root; for a nested Django project, set it to that relative directory. `DJANGO_MANAGE_PY` may point to a different entry-point path relative to the working directory, and Compose overrides the default command accordingly. The dependency layer is copied before source to preserve build caching. If the project has no `.python-version`, choose a Python tag compatible with `requires-python`, omit `.python-version` from this `COPY`, and omit its Compose Watch rule. If the application is installed as a non-editable package, ensure the watch rules update the source location Python imports.
 7. Add `compose.yml` at the build-context root with a Django `web` service and a PostgreSQL `db` service. Use a supported, explicit PostgreSQL major with its Alpine tag. PostgreSQL 19 is the current supported major in this environment; its persistent data mount is `/var/lib/postgresql` (PostgreSQL 17 and earlier use `/var/lib/postgresql/data`, so match the chosen image's documentation).
 
    ```yaml
@@ -114,9 +119,10 @@ Use the discovered paths consistently in `COPY`, `WORKDIR`, Compose command, and
      web:
        build:
          context: .
-       working_dir: /app/django
-       # Use the manage.py path relative to the Django working directory.
-       command: uv run python manage.py runserver 0.0.0.0:8000
+         args:
+           DJANGO_WORKDIR: ${DJANGO_WORKDIR:-.}
+       working_dir: /app/${DJANGO_WORKDIR:-.}
+       command: ["uv", "run", "python", "${DJANGO_MANAGE_PY:-manage.py}", "runserver", "0.0.0.0:8000"]
        ports:
          - "127.0.0.1:8000:8000"
        environment:
@@ -126,17 +132,22 @@ Use the discovered paths consistently in `COPY`, `WORKDIR`, Compose command, and
          POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
          POSTGRES_HOST: db
          POSTGRES_PORT: "5432"
+         DJANGO_MANAGE_PY: ${DJANGO_MANAGE_PY:-manage.py}
        depends_on:
          db:
            condition: service_healthy
        develop:
          watch:
            - action: sync
-             # Replace with source paths relative to the build context.
-             path: ./django
-             target: /app/django
+             path: ${DJANGO_SOURCE_PATH:?Set DJANGO_SOURCE_PATH in .env}
+             target: /app/${DJANGO_SOURCE_PATH:?Set DJANGO_SOURCE_PATH in .env}
              ignore:
                - __pycache__/
+               - pyproject.toml
+               - uv.lock
+               - .python-version
+               - Dockerfile
+               - compose.yml
            - action: rebuild
              path: ./pyproject.toml
            - action: rebuild
@@ -164,7 +175,7 @@ Use the discovered paths consistently in `COPY`, `WORKDIR`, Compose command, and
      postgres_data:
    ```
 
-   Replace `./django` and `/app/django` with the discovered source path and its matching container path. Set `working_dir: /app/django` on `web` to match the Dockerfile's final `WORKDIR`; the Compose setting makes the expected app working directory explicit. If source lives in multiple directories, add a sync rule for each and preserve the same relative structure at its container target. Keep PostgreSQL off published host ports unless the user needs host-side database access.
+   Set `DJANGO_WORKDIR`, `DJANGO_MANAGE_PY`, and `DJANGO_SOURCE_PATH` in `.env` from the discovered paths. The working directory and source target then match the project layout without assuming a directory name. If source lives in multiple directories, add a sync rule for each and preserve the relative structure at its container target. Keep PostgreSQL off published host ports unless the user needs host-side database access.
 8. Start the development services with Compose Watch:
 
    ```sh
@@ -175,11 +186,11 @@ Use the discovered paths consistently in `COPY`, `WORKDIR`, Compose command, and
 9. Run migrations and verify Django inside the container:
 
    ```sh
-   docker compose exec web uv run python manage.py migrate
-   docker compose exec web uv run python manage.py check
+   docker compose exec web sh -c 'uv run python "$DJANGO_MANAGE_PY" migrate'
+   docker compose exec web sh -c 'uv run python "$DJANGO_MANAGE_PY" check'
    ```
 
-   Run these commands from the directory containing `compose.yml`. If `manage.py` is not in the configured Django working directory, use its project-relative path in the Dockerfile, Compose command, and verification commands. Open `http://127.0.0.1:8000/` to verify the app. Stop containers with `docker compose down`; do not add `-v` unless the user explicitly wants to delete the persistent database volume.
+   Run these commands from the directory containing `compose.yml`, with the same `.env` values used by Compose. Open `http://127.0.0.1:8000/` to verify the app. Stop containers with `docker compose down`; do not add `-v` unless the user explicitly wants to delete the persistent database volume.
 
 ## References
 
