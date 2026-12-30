@@ -16,29 +16,20 @@ Use this skill to add a local Docker Compose development environment to a Django
 - Use the repository root as the build context when `pyproject.toml` and `uv.lock` are there.
 - Never commit `.env`, real credentials, `.venv/`, or a local SQLite database. Use a named Docker volume for PostgreSQL data.
 
-## Reference project layout
+## Determine the project paths
 
-For the `lordematus/services` layout, the repository root contains `pyproject.toml`, `uv.lock`, `.python-version`, and the `services/` directory. Django's `manage.py`, `core/` app, and inner `services/` settings package live under that directory:
+Before writing Docker or Compose files, locate the `pyproject.toml`, `uv.lock`, `.python-version`, `manage.py`, settings package, and Django app directories. Do not assume they are all in the same directory.
 
-```text
-repository/
-├── .python-version
-├── pyproject.toml
-├── uv.lock
-├── Dockerfile
-├── compose.yml
-└── services/
-    ├── manage.py
-    ├── core/
-    └── services/
-        └── settings.py
-```
+- Set the **build context** to the directory containing `pyproject.toml` and `uv.lock` (usually the repository root). Place `Dockerfile` and `compose.yml` there so paths in their examples are relative to that context.
+- Set the **Django working directory** to the directory containing `manage.py`, expressed relative to the build context. It may be `.` or a nested path such as `services/`.
+- Set the **manage.py path** relative to the Django working directory (usually just `manage.py`).
+- Set the **watch source path** to the source directory or directories containing the Django settings and app code, relative to the build context. Watch those paths, not a presumed `services/` directory.
 
-Use the actual project paths if the Django source tree differs. In this example, build from the repository root and copy/watch `services/`.
+Use the discovered paths consistently in `COPY`, `WORKDIR`, Compose command, and watch rules. The example below uses `django/` as a sample nested Django directory; replace it with the path found in the target project. If Django code is at the build-context root, use `.` for the working directory and choose narrower watch paths for source code.
 
 ## Workflow
 
-1. Inspect the project's Python pin, `pyproject.toml`, lockfile, Django entry point, settings module, existing database configuration, and ignore files. For the reference layout, the Python pin is `3.13` and Django settings are in `services/services/settings.py`. If the project has no `uv.lock`, generate it with `uv lock` before using the Dockerfile below.
+1. Inspect the project's Python pin, `pyproject.toml`, lockfile, Django entry point, settings module, existing database configuration, and ignore files. Record the build context, Django working directory, manage.py path, and source paths as described above. If the project has no `uv.lock`, generate it with `uv lock` before using the Dockerfile below.
 2. Add Psycopg through `uv` if the project does not already have a PostgreSQL driver:
 
    ```sh
@@ -79,7 +70,6 @@ Use the actual project paths if the Django source tree differs. In this example,
 
    ```dockerignore
    .git/
-   .opencode/skills/
    .venv/
    .env
    .env.*
@@ -88,7 +78,7 @@ Use the actual project paths if the Django source tree differs. In this example,
    db.sqlite3
    ```
 
-6. Add a root `Dockerfile`. Use the Alpine `uv` image matching the project's Python pin (the reference project's `.python-version` is `3.13`):
+6. Add a `Dockerfile` at the build-context root. Use the Alpine `uv` image matching the project's Python pin (for example, Python 3.13):
 
    ```dockerfile
    FROM ghcr.io/astral-sh/uv:python3.13-alpine
@@ -104,24 +94,29 @@ Use the actual project paths if the Django source tree differs. In this example,
    COPY pyproject.toml uv.lock .python-version ./
    RUN uv sync --frozen --no-install-project --no-editable
 
-   # Reference services layout: Django source is under services/.
-   COPY services/ ./services/
+   # Copy the project source from the build context. Keep paths aligned with
+   # the project's pyproject.toml and Django layout.
+   COPY . .
    RUN uv sync --locked --no-editable
 
    ENV PATH="/app/.venv/bin:$PATH"
 
-   CMD ["uv", "run", "python", "services/manage.py", "runserver", "0.0.0.0:8000"]
+   # Replace django/ with the discovered Django working directory.
+   WORKDIR /app/django
+   CMD ["uv", "run", "python", "manage.py", "runserver", "0.0.0.0:8000"]
    ```
 
-   The separate dependency and source layers follow uv's Docker guidance. If the project has no `.python-version`, choose a Python tag compatible with its `requires-python`, omit `.python-version` from this `COPY`, and omit its Compose Watch rule. If its application is installed as a non-editable package, make sure Compose Watch updates what Python actually imports; the reference layout has `package = false`, so syncing `services/` updates the source used by Django.
-7. Add root `compose.yml` with a Django `web` service and a PostgreSQL `db` service. Use a supported, explicit PostgreSQL major with its Alpine tag. PostgreSQL 19 is the current supported major in this environment; its persistent data mount is `/var/lib/postgresql` (PostgreSQL 17 and earlier use `/var/lib/postgresql/data`, so match the chosen image's documentation).
+   Replace `django/` and `manage.py` with the discovered working directory and entry-point path. If `manage.py` is at the build-context root, use `WORKDIR /app` and the path `manage.py`. The dependency layer is copied before source to preserve build caching. If the project has no `.python-version`, choose a Python tag compatible with `requires-python`, omit `.python-version` from this `COPY`, and omit its Compose Watch rule. If the application is installed as a non-editable package, ensure the watch rules update the source location Python imports.
+7. Add `compose.yml` at the build-context root with a Django `web` service and a PostgreSQL `db` service. Use a supported, explicit PostgreSQL major with its Alpine tag. PostgreSQL 19 is the current supported major in this environment; its persistent data mount is `/var/lib/postgresql` (PostgreSQL 17 and earlier use `/var/lib/postgresql/data`, so match the chosen image's documentation).
 
    ```yaml
    services:
      web:
        build:
          context: .
-       command: uv run python services/manage.py runserver 0.0.0.0:8000
+       working_dir: /app/django
+       # Use the manage.py path relative to the Django working directory.
+       command: uv run python manage.py runserver 0.0.0.0:8000
        ports:
          - "127.0.0.1:8000:8000"
        environment:
@@ -137,8 +132,9 @@ Use the actual project paths if the Django source tree differs. In this example,
        develop:
          watch:
            - action: sync
-             path: ./services
-             target: /app/services
+             # Replace with source paths relative to the build context.
+             path: ./django
+             target: /app/django
              ignore:
                - __pycache__/
            - action: rebuild
@@ -168,22 +164,22 @@ Use the actual project paths if the Django source tree differs. In this example,
      postgres_data:
    ```
 
-   Keep PostgreSQL off published host ports unless the user needs host-side database access. If `compose.yml` is in a subdirectory instead of the repository root, adjust build context and watch paths.
+   Replace `./django` and `/app/django` with the discovered source path and its matching container path. Set `working_dir: /app/django` on `web` to match the Dockerfile's final `WORKDIR`; the Compose setting makes the expected app working directory explicit. If source lives in multiple directories, add a sync rule for each and preserve the same relative structure at its container target. Keep PostgreSQL off published host ports unless the user needs host-side database access.
 8. Start the development services with Compose Watch:
 
    ```sh
    docker compose up --build --watch
    ```
 
-   Compose Watch syncs changes under `services/` into the running web container and rebuilds when `pyproject.toml`, `uv.lock`, `.python-version`, or `Dockerfile` changes. Do not bind-mount the host `.venv/` over the container environment.
+   Compose Watch syncs changes under the configured Django source path(s) into the running web container and rebuilds when `pyproject.toml`, `uv.lock`, `.python-version`, or `Dockerfile` changes. Do not bind-mount the host `.venv/` over the container environment.
 9. Run migrations and verify Django inside the container:
 
    ```sh
-   docker compose exec web uv run python services/manage.py migrate
-   docker compose exec web uv run python services/manage.py check
+   docker compose exec web uv run python manage.py migrate
+   docker compose exec web uv run python manage.py check
    ```
 
-   Open `http://127.0.0.1:8000/` to verify the app. Stop containers with `docker compose down`; do not add `-v` unless the user explicitly wants to delete the persistent database volume.
+   Run these commands from the directory containing `compose.yml`. If `manage.py` is not in the configured Django working directory, use its project-relative path in the Dockerfile, Compose command, and verification commands. Open `http://127.0.0.1:8000/` to verify the app. Stop containers with `docker compose down`; do not add `-v` unless the user explicitly wants to delete the persistent database volume.
 
 ## References
 
